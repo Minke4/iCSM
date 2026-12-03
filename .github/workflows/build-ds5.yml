@@ -1,0 +1,86 @@
+name: Build DS5 IPA
+
+on:
+  push:
+    paths: [".github/workflows/build-ds5.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: icsm-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: '1'
+      ICSM_BUNDLE_ID: com.icsm.client
+      ICSM_BUILD_JOBS: '2'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: cd767a7799085364a673767addba1c6d9738c613
+
+      - name: Apply DualSense patch
+        run: |
+          echo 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 | base64 -D | gzip -dc > "$RUNNER_TEMP/ds5.patch"
+          git apply --check "$RUNNER_TEMP/ds5.patch"
+          git apply "$RUNNER_TEMP/ds5.patch"
+
+      - name: Check Apple toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          python3 --version
+          df -h .
+
+      - name: Compile native modules and export IPA
+        run: |
+          set -o pipefail
+          mkdir -p Build
+          ./icsm build --unsigned --bundle-id "$ICSM_BUNDLE_ID" --jobs "$ICSM_BUILD_JOBS" 2>&1 | tee Build/cloud-build.log
+
+      - name: Verify app and all 35 frameworks
+        run: |
+          python3 scripts/verify_ipa.py Build/iCSM-unsigned.ipa --unsigned --report Build/ipa-report.json
+          (
+            cd Build
+            shasum -a 256 iCSM-unsigned.ipa > SHA256SUMS.txt
+          )
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## iCSM IPA ready
+          Download **iCSM-IPA** under **Artifacts** below and extract it.
+          Re-sign **iCSM-unsigned.ipa** with your own Apple account before installing.
+          No Apple account, certificate, device ID or game data is uploaded to the build runner.
+          See **docs/CLOUD_BUILD.en.md** for Windows installation and data import.
+          TEXT
+          cat Build/ipa-report.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA and verification report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: iCSM-IPA
+          path: |
+            Build/iCSM-unsigned.ipa
+            Build/iCSM.entitlements
+            Build/ipa-report.json
+            Build/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload build log if the build fails
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: iCSM-build-log
+          path: Build/cloud-build.log
+          if-no-files-found: ignore
+          retention-days: 7
