@@ -1208,7 +1208,7 @@ void CUIRenderEngine::CUIAnimationThread::RunSingleFrame()
 	}
 
 	Vector2D lastHoverPosition = m_pAnimationEngine->GetLastHitTestPanelCoords();
-	m_pInput->SetLastHover( m_pAnimationEngine->GetLastFinishedFrameTime(), m_pAnimationEngine->GetLastHitTestPanelPtr(), lastHoverPosition.x, lastHoverPosition.y );
+	m_pInput->SetLastHover( m_pAnimationEngine->GetLastFinishedFrameTime(), m_pAnimationEngine->GetLastHitTestPanelPtr(), lastHoverPosition.x, lastHoverPosition.y, pRenderListOut ? mouseX : k_flInvalidSurfaceMouseCoord, pRenderListOut ? mouseY : k_flInvalidSurfaceMouseCoord );
 
 	{
 		CCopyableUtlVector<MouseTrackingResults_t> results = m_pAnimationEngine->GetMouseTrackingResults();

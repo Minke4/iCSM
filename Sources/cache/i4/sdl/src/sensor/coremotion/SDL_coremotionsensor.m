@@ -25,6 +25,7 @@
 
 /* This is the system specific header for the SDL sensor API */
 #include <CoreMotion/CoreMotion.h>
+#include <dispatch/dispatch.h>
 
 #include "SDL_error.h"
 #include "SDL_sensor.h"
@@ -39,6 +40,46 @@ typedef struct
 } SDL_CoreMotionSensor;
 
 static CMMotionManager *SDL_motion_manager;
+// iCSM: share SDL's manager and gyro stream without opening a second manager
+// or posting sensor events while the Source input lock is held. Calls from the
+// touch bridge and SDL open/close may originate on different threads.
+static CMMotionManager *ICSMManager(void)
+{
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ SDL_motion_manager = [[CMMotionManager alloc] init]; });
+    return SDL_motion_manager;
+}
+static unsigned gyroOwners;
+static double savedGyroInterval;
+static void ICSMGyroRetain(int handset)
+{
+    CMMotionManager *m = ICSMManager();
+    @synchronized(m) {
+        if (!gyroOwners++) {
+            savedGyroInterval = m.gyroUpdateInterval;
+            if (handset) m.gyroUpdateInterval = 1.0/120.0;
+            [m startGyroUpdates];
+        }
+    }
+}
+static void ICSMGyroRelease(void)
+{
+    CMMotionManager *m = ICSMManager();
+    @synchronized(m) { if (gyroOwners && !--gyroOwners) { [m stopGyroUpdates]; m.gyroUpdateInterval = savedGyroInterval; } }
+}
+// Internal C ABI; both objects are linked into the final SDL framework.
+int ICSMHandsetRate(int enable, double *stamp, double *x, double *y)
+{
+    static int held; // serialized by the caller's touch mutex
+    if (!enable) { if (held) ICSMGyroRelease(); held = 0; return 0; }
+    CMMotionManager *m = ICSMManager();
+    if (!m.gyroAvailable) return 0;
+    if (!held) { ICSMGyroRetain(1); held = 1; return 0; }
+    CMGyroData *d = m.gyroData;
+    if (!m.gyroActive || !d) return 0;
+    *stamp = d.timestamp; *x = d.rotationRate.x; *y = d.rotationRate.y;
+    return 1;
+}
 static SDL_CoreMotionSensor *SDL_sensors;
 static int SDL_sensors_count;
 
@@ -46,9 +87,7 @@ static int SDL_COREMOTION_SensorInit(void)
 {
     int i, sensors_count = 0;
 
-    if (!SDL_motion_manager) {
-        SDL_motion_manager = [[CMMotionManager alloc] init];
-    }
+    (void)ICSMManager();
 
     if (SDL_motion_manager.accelerometerAvailable) {
         ++sensors_count;
@@ -130,7 +169,7 @@ static int SDL_COREMOTION_SensorOpen(SDL_Sensor *sensor, int device_index)
         [SDL_motion_manager startAccelerometerUpdates];
         break;
     case SDL_SENSOR_GYRO:
-        [SDL_motion_manager startGyroUpdates];
+        ICSMGyroRetain(0);
         break;
     default:
         break;
@@ -184,7 +223,7 @@ static void SDL_COREMOTION_SensorClose(SDL_Sensor *sensor)
             [SDL_motion_manager stopAccelerometerUpdates];
             break;
         case SDL_SENSOR_GYRO:
-            [SDL_motion_manager stopGyroUpdates];
+            ICSMGyroRelease();
             break;
         default:
             break;

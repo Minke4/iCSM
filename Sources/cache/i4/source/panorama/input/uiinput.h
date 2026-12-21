@@ -165,7 +165,8 @@ public:
 	virtual void RemovePanelInputHook( IUIPanel *pPanel, IInputCapture *pInputCapture );
 
 	// Callback event func on hover of a panel being detected
-	void SetLastHover( double flFrameTime, uint64 ulPanelSafePtrValue, float flMouseX, float flMouseY );
+	void SetLastHover( double flFrameTime, uint64 ulPanelSafePtrValue, float flMouseX, float flMouseY, float sx, float sy );
+	bool BuyPadHit( IUIPanel *, float, float, float &, float & ) OVERRIDE;
 	bool OnHoverPanel( uint64 ulPanelSafePtrValue, float flMouseX, float flMouseY );
 	void ChangeHoverState( IUIPanel *pTo, IUIPanel *pFrom );
 
@@ -271,6 +272,7 @@ private:
 	CThreadMutex m_HoverPanelMutex;
 	bool m_bHoverDirty;
 	uint64 m_ulLastHoverPanelPtrValue;
+	float m_buyHitX, m_buyHitY;
 	float m_flLastHoverPanelMouseX;
 	float m_flLastHoverPanelMouseY;
 	double m_flLastHoverPanelFrameTime;

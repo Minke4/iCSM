@@ -21,6 +21,7 @@
 #include "../../SDL_internal.h"
 /* I5 touch integration */
 #include "touch_ios.h"
+#include "buy_pad_button.h"
 
 /* This is the iOS implementation of the SDL joystick API */
 #include "SDL_events.h"
@@ -127,6 +128,31 @@ static CMMotionManager *motionManager = nil;
 #endif /* SDL_JOYSTICK_iOS_ACCELEROMETER */
 
 static SDL_JoystickDeviceItem *deviceList = NULL;
+#ifdef SDL_JOYSTICK_MFI
+// Protected by SDL's joystick lock, including calls from IOS_MFIJoystickUpdate.
+static int buyOwner = -1, buyConsumed = -1;
+static int buySampledPress;
+SOURCE_TOUCH_API int ICSMBuyRead(int want, float *x, float *y, int *contact, int *click)
+{
+    int id = -1;
+    SDL_LockJoysticks();
+    if (want) {
+        for (SDL_JoystickDeviceItem *d=deviceList; d; d=d->next) {
+            if (!d->has_dualshock_touchpad || ![d->controller.extendedGamepad isKindOfClass:[GCDualSenseGamepad class]]) continue;
+            // Ambiguous physical device: don't hijack either controller.
+            if (id >= 0) { id = -1; break; }
+            GCDualSenseGamepad *p=(GCDualSenseGamepad *)d->controller.extendedGamepad;
+            id=d->instance_id; *x=p.touchpadPrimary.xAxis.value; *y=-p.touchpadPrimary.yAxis.value;
+            *contact=(*x!=0 || *y!=0) && !p.touchpadSecondary.xAxis.value && !p.touchpadSecondary.yAxis.value;
+            if (id!=buyOwner) buySampledPress=p.touchpadButton.isPressed; // seed held-on-entry
+            *click=buySampledPress;
+        }
+    }
+    buyOwner=id;
+    SDL_UnlockJoysticks();
+    return id;
+}
+#endif
 
 static int numjoysticks = 0;
 int SDL_AppleTVRemoteOpenedAsJoystick = 0;
@@ -771,6 +797,10 @@ static SDL_JoystickDeviceItem *IOS_RemoveJoystickDevice(SDL_JoystickDeviceItem *
         return NULL;
     }
 
+    #ifdef SDL_JOYSTICK_MFI
+    if (device->instance_id==buyConsumed) buyConsumed=-1;
+    if (device->instance_id==buyOwner) buyOwner=-1;
+#endif
     next = device->next;
 
     while (item != NULL) {
@@ -1186,6 +1216,12 @@ static void IOS_MFIJoystickUpdate(SDL_Joystick *joystick)
                     value = (device->pause_button_pressed > 0);
                 } else {
                     value = buttons[key].isPressed;
+                }
+                // Suppress at the physical element, BEFORE custom SDL button mappings.
+                // A previously forwarded down must still get its original release.
+                if ([key isEqualToString:GCInputDualShockTouchpadButton]) {
+                    value=ICSMBuyFilterButton(buyOwner,device->instance_id,&buyConsumed,
+                                              &buySampledPress,value,joystick->buttons[button]);
                 }
                 SDL_PrivateJoystickButton(joystick, button++, value);
             }

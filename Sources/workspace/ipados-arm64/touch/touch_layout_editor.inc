@@ -220,7 +220,7 @@ extern "C" void SourceTouchOpenLayoutEditor() {
     void (^openEditor)(void)=^{
         std::lock_guard<std::recursive_mutex> lock(mutex);
         if(editing || !host || !host.window)return;
-        updateView(host);loadLayout();cancel(now());editing=true;
+        updateView(host);loadLayout();gyroReset();cancel(now());editing=true;
         CAMetalLayer *layer=(CAMetalLayer*)host.layer;
         if(!initialize(layer.device,layer.pixelFormat)){editing=false;return;}
         dirty=true;rebuild();

@@ -21,6 +21,22 @@
                 </Panel>
                 <Label class="ICSMVideoPresetNote" text="使用键盘或控制器时可隐藏对局中的全部触屏按钮。左右半屏划动和菜单触控仍然可用；关闭后恢复原有按键布局。" />
             </Panel>
+            <Panel id="ICSMGyroSettings" class="SettingsBackground" style="flow-children: down;">
+                <Panel class="SettingsSectionTitleContianer"><Label class="SettingsSectionTitleLabel" text="手机与手柄体感瞄准" /></Panel>
+                <Panel class="SettingsMenuDropdownContainer">
+                    <Label text="体感瞄准来源" class="half-width" />
+                    <CSGOSettingsEnumDropDown class="PopupButton White" id="ICSMTouchGyro" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_gyro">
+                        <Label text="关闭" id="ICSMTouchGyroOff" value="0" />
+                        <Label text="自动（优先 DualSense）" id="ICSMTouchGyroAuto" value="1" />
+                        <Label text="仅手机" id="ICSMTouchGyroPhone" value="2" />
+                        <Label text="仅 DualSense" id="ICSMTouchGyroPad" value="3" />
+                    </CSGOSettingsEnumDropDown>
+                </Panel>
+                <Label class="ICSMVideoPresetNote" text="自动：DualSense 有可用体感数据时使用手柄，否则使用手机。仅手机：即使用手柄按键，也只用手机转动视角。仅 DualSense：无手柄体感时不接管。关闭不影响划屏和摇杆。" />
+                <CSGOSettingsSlider id="ICSMPhoneYaw" text="手机水平灵敏度（倍率）" min="-5" max="5" percentage="false" displayprecision="2" constrainrange="true" convar="icsm_phone_yaw" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" />
+                <CSGOSettingsSlider id="ICSMPhonePitch" text="手机垂直灵敏度（倍率）" min="-5" max="5" percentage="false" displayprecision="2" constrainrange="true" convar="icsm_phone_pitch" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" />
+                <Label class="ICSMVideoPresetNote" text="1 为原速，负值反向，0 关闭该方向。" />
+            </Panel>
             <Panel id="ICSMTouchAimSettings" class="SettingsBackground" style="flow-children: down;">
                 <Panel class="SettingsSectionTitleContianer">
                     <Label class="SettingsSectionTitleLabel" text="触摸视角与灵敏度" />

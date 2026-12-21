@@ -551,6 +551,8 @@ public:
 
 	// Draw debug information regarding the top level window on the screen
 	virtual void DrawInputDebugInfo() = 0;
+	// Return the renderer's panel-local hit at EXACTLY this surface coordinate.
+	virtual bool BuyPadHit( IUIPanel *, float, float, float &, float & ) = 0;
 };
 
 ////////////////////////////////////

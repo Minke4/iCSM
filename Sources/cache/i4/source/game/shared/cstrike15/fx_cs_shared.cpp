@@ -386,6 +386,11 @@ void FX_FireBullets(
 #if defined (CLIENT_DLL)
 	if ( pPlayer && pPlayer->IsLocalPlayer() && pWeaponInfo->GetBullets( pWeaponView ) > 0 )
 	{
+#ifdef ICSM_DS5_CLIENT
+		// Once per local firearm discharge, after the existing duplicate-shot filter.
+		extern void ICSMDualSenseLocalShot();
+		if (pPlayer->IsAlive() && te->CanPredict()) ICSMDualSenseLocalShot();
+#endif
 		int rumbleEffect = pWeaponInfo->GetRumbleEffect( pWeaponView );
 		if( rumbleEffect != RUMBLE_INVALID )
 		{

@@ -8,6 +8,12 @@ extern "C" {
 #endif
 #define SOURCE_TOUCH_API __attribute__((visibility("default")))
 
+SOURCE_TOUCH_API int SourceDS5Update(int mode, bool haptics, float *yaw, float *pitch);
+SOURCE_TOUCH_API void SourceDS5Fire(float intensity);
+/* Independent output channels, normalized 0..1; zero releases that side. */
+SOURCE_TOUCH_API void SourceDS5SetTriggers(float left, float fixedRight, float pulseAmplitude);
+SOURCE_TOUCH_API void SourceDS5PulseR2(void);
+
 /* Rect coordinates in UpdateState are ORIGINAL SOURCE RENDER PIXELS.
    Touch callbacks use UIKit points; the module applies no aim gain. */
 typedef struct SourceTouchRect { float x, y, width, height; } SourceTouchRect;

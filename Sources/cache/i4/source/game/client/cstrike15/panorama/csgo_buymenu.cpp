@@ -23,6 +23,17 @@
 #include "csgo_avatarimage.h"
 #include "clientmode_csnormal.h" // CSGOFrameUpdate
 #include "ammodef.h"
+#ifdef ICSM_BUY_PAD
+#include "buy_pad.h"
+#include "touch_ios.h"
+#include "ienginevgui.h"
+#include "cdll_client_int.h"
+#include "panorama/csgo_scoreboard.h"
+#include "panorama/csgo_endofmatch.h"
+extern "C" int ICSMBuyRead(int,float *,float *,int *,int *);
+extern "C" unsigned ICSMBuyFocus();
+extern "C" void ICSMBuyMarker(float,float);
+#endif
 //#include "panorama/iuiengine.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -73,6 +84,72 @@ namespace
 }
 
 using namespace panorama;
+#ifdef ICSM_BUY_PAD
+namespace {
+ICSMBuyStroke buyStroke;
+CPanelPtr<IUIPanel> buyWheel, pendingWheel;
+float pendingX, pendingY;
+double pendingUntil;
+bool buyMarkerActive;
+void ResetBuyPad() {
+    ICSMBuyRead(0,nullptr,nullptr,nullptr,nullptr);
+    ICSMBuyMarker(-1,-1); buyMarkerActive=false;
+    buyStroke=ICSMBuyStroke(); buyWheel.Clear(); pendingWheel.Clear();
+}
+void RunBuyPad(CCSGO_BuyMenu *menu, CCSGO_RadialSelector *wheel) {
+    IUIWindow *window=menu->GetParentWindow();
+    IUIWindowInput *input=window ? window->UIWindowInput() : nullptr;
+    C_CSPlayer *player=C_CSPlayer::GetLocalCSPlayer();
+    static ConVarRef disabled("joystick_force_disabled",true);
+    unsigned epoch=ICSMBuyFocus();
+    InputMessage_t guard={}; guard.m_eInputType=k_eMouseUp;guard.m_MouseData.m_eSource=k_ePanelEventSourceMouse;guard.m_MouseData.m_MouseCode=panorama::MOUSE_LEFT;
+    if(!epoch || !player || !player->IsBuyMenuOpen() || !engine->IsInGame() || engine->IsPaused() ||
+       (enginevgui && enginevgui->IsGameUIVisible()) || (disabled.IsValid() && disabled.GetBool()) ||
+       SourceTouchIsEditing() || SourceTouchConsoleIsVisible() ||
+       (CCSGO_Scoreboard::GetInstance() && CCSGO_Scoreboard::GetInstance()->BIsVisible()) ||
+       (CCSGO_EndOfMatch::GetInstance() && CCSGO_EndOfMatch::GetInstance()->IsOpen()) ||
+       !input || !input->BAllowInput(guard) || !menu->BIsVisible() || !wheel || !wheel->BIsVisible() ||
+       input->GetInputFocusContext()!=menu->UIPanel() || !input->BHasWindowFocus() || input->BDragInProgress()) { ResetBuyPad(); return; }
+    float px=0,py=0;int contact=0,pressed=0;
+    int id=ICSMBuyRead(1,&px,&py,&contact,&pressed);
+    if(id<0 || epoch!=buyStroke.epoch || id!=buyStroke.device || buyWheel.Get()!=wheel->UIPanel()) {
+        pendingWheel.Clear(); buyStroke=ICSMBuyStroke(); buyWheel=wheel->UIPanel();
+    }
+    auto step=buyStroke.sample(id,epoch,contact!=0,px,py,pressed!=0);
+    if(id<0) { buyMarkerActive=false;ICSMBuyMarker(-1,-1);return; }
+    float w=window->GetSurfaceWidth(),h=window->GetSurfaceHeight();
+    float x,y; input->GetSurfaceMousePosition(x,y);
+    if(w<2 || h<2) { ResetBuyPad(); return; }
+    bool invalid=!(x>=0 && x<w && y>=0 && y<h);
+    if(invalid) { x=w*.5f; y=h*.5f; }
+    if(step.dx || step.dy || (invalid && contact)) {
+        pendingWheel.Clear();
+        // Pad X/Y axes have different physical travel; keep fractions between samples.
+        x=clamp(x+step.dx*w*.60f,0.f,w-1); y=clamp(y+step.dy*w*.36f,0.f,h-1);
+        input->WakeupMouseCursor(); input->OnMouseMoveSurfaceCoords(x,y);
+    }
+    if(contact || pressed) buyMarkerActive=true;
+    if(buyMarkerActive && (!invalid || contact)) ICSMBuyMarker(x/w,y/h);
+    double now=UIEngine()->GetCurrentFrameTime();
+    if(pressed) pendingWheel.Clear();
+    if(step.click) { pendingWheel=wheel->UIPanel(); pendingX=x;pendingY=y;pendingUntil=now+.18; }
+    if(!pendingWheel.Get()) return;
+    if(pendingX!=x || pendingY!=y || now>pendingUntil) { pendingWheel.Clear();return; }
+    float lx,ly; if(!input->BuyPadHit(wheel->UIPanel(),x,y,lx,ly)) return;
+    pendingWheel.Clear();
+    // Radial selectors do NOT hit-test individual child buttons. Refresh their
+    // original capture handler from this exact rendered hit before mouse-up.
+    wheel->OnCapturedMouseMove(wheel->UIPanel(),lx,ly);
+    if(input->GetInputFocusContext()!=menu->UIPanel() || !wheel->BIsVisible() ||
+       !wheel->GetSelectedPanel() || !wheel->GetSelectedPanel()->IsEnabled()) return;
+    MouseData_t msg={}; msg.m_eSource=k_ePanelEventSourceMouse;msg.m_MouseCode=panorama::MOUSE_LEFT;
+    msg.m_XPos=x;msg.m_YPos=y;
+    // Deliver the same physical mouse-up to the exact wheel capture. A global
+    // mouse event would also reach Source +attack or an unrelated modal panel.
+    wheel->OnCapturedMouseButtonUp(wheel->UIPanel(),msg);
+}
+}
+#endif
 
 CCSGO_BuyMenu::CCSGO_BuyMenu( CPanel2D *pParent, const char *pchID )
 	: CPanel2D( pParent, pchID )
@@ -106,6 +183,9 @@ CCSGO_BuyMenu::CCSGO_BuyMenu( CPanel2D *pParent, const char *pchID )
 
 CCSGO_BuyMenu::~CCSGO_BuyMenu()
 {
+#ifdef ICSM_BUY_PAD
+	ResetBuyPad();
+#endif
 }
 
 // Only listening to most events when the buy menu is visible
@@ -821,6 +901,9 @@ bool CCSGO_BuyMenu::CloseBuyMenu( void )
 	if ( !BIsVisible() ) 
 		return false;
 
+	#ifdef ICSM_BUY_PAD
+	ResetBuyPad();
+#endif
 	// Removing chat panel from the input context stack
 	GetParentWindow()->UIWindowInput()->RemoveInputContext( this->UIPanel() );
 
@@ -888,6 +971,9 @@ bool CCSGO_BuyMenu::OpenBuyMenu()
 	CreateTeamEquipmentPanels(); // NOTE: Event handlers require certain layout snippets be loaded, if reordering these make sure we hook events late
 	RefreshItems();
 	HookEvents();
+#ifdef ICSM_BUY_PAD
+    RunBuyPad(this,m_pCategoryWheel.Get());
+#endif
 
 	if ( m_pMoneyPanel.Get() )
 	{
@@ -942,6 +1028,9 @@ bool CCSGO_BuyMenu::EventFrameUpdate()
 		if ( !CSGameRules()->IsPlayingCooperativeGametype() )
 			PrintBuyTimeOverMessage();
 	}
+#ifdef ICSM_BUY_PAD
+	else RunBuyPad(this,m_pVisibleBuyWheel.Get() ? m_pVisibleBuyWheel.Get() : m_pCategoryWheel.Get());
+#endif
 	
 	return false;
 }

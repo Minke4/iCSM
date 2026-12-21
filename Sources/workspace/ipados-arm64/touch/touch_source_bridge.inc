@@ -32,6 +32,19 @@ static bool s_held[SourceTouchActionCount] = {};
 static bool s_touched[SourceTouchActionCount] = {};
 static bool s_initialized = false, s_scoreHeld = false, s_pumping = false;
 static bool s_gameInput = false;
+static ConVar dsGyro("icsm_ds5_gyro", "1", FCVAR_ARCHIVE, "Gyro source: 0 off, 1 auto, 2 handset, 3 DS5 only.", true, 0, true, 3);
+static ConVar phoneYaw("icsm_phone_yaw", "1", FCVAR_ARCHIVE, "Phone horizontal gain.", true,-5,true,5);
+static ConVar phonePitch("icsm_phone_pitch", "1", FCVAR_ARCHIVE, "Phone vertical gain.", true,-5,true,5);
+static ConVar dsHaptics("icsm_ds5_haptics", "1", FCVAR_ARCHIVE, "Play local firearm pulses on a physical DualSense.");
+static ConVar dsStrength("icsm_ds5_haptic_strength", "65", FCVAR_ARCHIVE,
+    "DualSense firearm pulse intensity, in percent.", true, 0, true, 100);
+static ConVar dsTriggers("icsm_ds5_triggers", "0", FCVAR_ARCHIVE, "Enable physical DualSense adaptive trigger resistance.");
+static ConVar dsLeft("icsm_ds5_l2_strength", "50", FCVAR_ARCHIVE, "L2 resistance, in percent.", true, 0, true, 100);
+static ConVar dsRight("icsm_ds5_r2_strength", "50", FCVAR_ARCHIVE, "R2 resistance, in percent.", true, 0, true, 100);
+static ConVar dsR2Mode("icsm_ds5_r2_mode", "1", FCVAR_ARCHIVE, "R2: 0 fixed resistance, 1 local shot pulse.", true, 0, true, 1);
+static ConVar dsR2Pulse("icsm_ds5_r2_pulse_strength", "65", FCVAR_ARCHIVE, "R2 shot pulse amplitude (%).", true, 0, true, 100);
+static ConVar dsYaw("icsm_ds5_yaw", "1", FCVAR_ARCHIVE, "Gyro yaw gain; negative inverts.", true, -5, true, 5);
+static ConVar dsPitch("icsm_ds5_pitch", "1", FCVAR_ARCHIVE, "Gyro pitch gain; negative inverts.", true, -5, true, 5);
 static bool s_pointerUI = false, s_teamMenu = false, s_endOfMatch = false;
 static unsigned s_lookSamples = 0, s_commands = 0, s_resets = 0;
 static unsigned s_inspectCommands = 0, s_dropCommands = 0;
@@ -837,6 +850,15 @@ static void PublishState()
     // native implementation must never retain the stack arrays above.
     SourceTouchSetButtonsHidden( icsm_touch_hide_buttons.GetBool() );
     SourceTouchUpdateState( &state );
+    // PublishState also runs when a paused game no longer produces movement commands.
+    if (!s_gameInput || !player || !player->IsAlive() || engine->IsPlayingDemo()) {
+        float y, p; SourceDS5Update(0, false, &y, &p);
+    }
+    const bool resist = s_gameInput && dsTriggers.GetBool() && in_joystick.GetBool() &&
+                        player && player->IsAlive() && !engine->IsPlayingDemo();
+    SourceDS5SetTriggers(resist ? dsLeft.GetFloat() / 100.0f : 0.0f,
+                         resist && !dsR2Mode.GetBool() ? dsRight.GetFloat() / 100.0f : 0.0f,
+                         resist && dsR2Mode.GetBool() ? dsR2Pulse.GetFloat() / 100.0f : 0.0f);
     s_state.weapons = NULL;
     s_state.weapon_count = 0;
 }
@@ -980,12 +1002,20 @@ static void ControllerMove( int slot, CUserCmd *cmd )
     if ( !s_initialized || slot != 0 ) return;
     PublishState();
     PumpEvents();
+    float gyroYaw = 0, gyroPitch = 0;
+    C_CSPlayer *local = C_CSPlayer::GetLocalCSPlayer();
+    const bool live = s_gameInput && local && local->IsAlive() && !engine->IsPlayingDemo();
+    const int source = SourceDS5Update(live ? dsGyro.GetInt() : 0, live && in_joystick.GetBool() && dsHaptics.GetBool() && dsStrength.GetFloat() > 0, &gyroYaw, &gyroPitch);
+    gyroYaw *= source == 2 ? phoneYaw.GetFloat() : dsYaw.GetFloat();
+    gyroPitch *= source == 2 ? phonePitch.GetFloat() : dsPitch.GetFloat();
     if ( !s_gameInput ) { s_lookCount = 0; return; }
     cmd->forwardmove += s_moveY * ( s_moveY >= 0 ? cl_forwardspeed.GetFloat() : cl_backspeed.GetFloat() );
     cmd->sidemove += s_moveX * cl_sidespeed.GetFloat();
-    if ( s_lookCount == 0 ) return;
+    if ( s_lookCount == 0 && gyroYaw == 0 && gyroPitch == 0 ) return;
     QAngle angles;
     engine->GetViewAngles( angles );
+    angles[YAW] += gyroYaw;
+    angles[PITCH] = clamp(angles[PITCH] + gyroPitch, -cl_pitchup.GetFloat(), cl_pitchdown.GetFloat());
     view->StopPitchDrift();
     const float yawGain = touch_yaw_degrees_per_point.GetFloat();
     const float pitchGain = touch_pitch_degrees_per_point.GetFloat();
@@ -1284,6 +1314,16 @@ static void Shutdown()
 
 // The host invokes this on the main Source thread before each engine frame.
 // ControllerMove alone would never clear the overlay following disconnect.
+// Defined in the same final client module as FX_FireBullets.
+void ICSMDualSenseLocalShot()
+{
+    if (!I5Touch::s_initialized || !I5Touch::s_gameInput || !in_joystick.GetBool() || !engine || engine->IsPlayingDemo()) return;
+    if (I5Touch::dsTriggers.GetBool() && I5Touch::dsR2Mode.GetBool() && I5Touch::dsR2Pulse.GetFloat() > 0)
+        SourceDS5PulseR2();
+    if (I5Touch::dsHaptics.GetBool())
+        SourceDS5Fire(I5Touch::dsStrength.GetFloat() / 100.0f);
+}
+
 extern "C" SOURCE_TOUCH_API void SourceTouchClientFrame()
 {
     I5Touch::FrameCallback( NULL );

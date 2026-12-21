@@ -1,7 +1,11 @@
 #include "touch_ios.h"
+#include "gyro_look.h"
+extern "C" int ICSMHandsetRate(int enable, double *stamp, double *x, double *y);
 #import <UIKit/UIKit.h>
 #import <TouchController/TouchController.h>
 #import <CoreText/CoreText.h>
+#import <GameController/GameController.h>
+#import <CoreHaptics/CoreHaptics.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include <atomic>
 #include <algorithm>
@@ -21,6 +25,10 @@ extern "C" int SDL_SendTouchKeyboardKey(Uint8 state,SDL_Scancode scancode);
 #error touch_ui_ios.mm must be compiled with -fobjc-arc
 #endif
 
+extern "C" SOURCE_TOUCH_API void ICSMBuyMarker(float,float);
+static void dsReset();
+static void gyroReset();
+static void dsDisconnected(id candidate);
 static void updateGlassNavigationLayout();
 static void shutdownGlassNavigation();
 static void updateMapGalleryLayout();
@@ -98,6 +106,7 @@ static CGRect lookRect=CGRectZero,moveRect=CGRectZero;
 static CGFloat moveRadius=64;
 static bool dirty=true,available=false;
 static bool inventoryDirty=false,focusActive=true;
+static unsigned buyFocusEpoch=1;
 static bool buttonsHidden=false;
 static bool connecting=false;
 static uint64_t mfiFilterMatches=0;
@@ -355,6 +364,7 @@ static void updateView(UIView *view) {
     if(viewOrientation!=UIInterfaceOrientationUnknown && orientation!=UIInterfaceOrientationUnknown && viewOrientation!=orientation) {
         SourceTouchUIKitOrientationChanging((__bridge void*)view);dirty=true;++orientationChanges;
     }
+    if (viewOrientation != orientation) gyroReset();
     viewOrientation=orientation;
     CGFloat scale=view.traitCollection.displayScale;
     if(!(scale>0))scale=view.window.screen.scale;if(!(scale>0))scale=1;
@@ -383,13 +393,13 @@ static void watchLifecycle() {
     if(notificationTokens || !NSThread.isMainThread)return;
     auto center=[NSNotificationCenter defaultCenter];
     id inactive=[center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) {
-        std::lock_guard<std::recursive_mutex> lock(mutex);focusActive=false;cancel(now());
+        std::lock_guard<std::recursive_mutex> lock(mutex);focusActive=false;ICSMBuyMarker(-1,-1);++buyFocusEpoch;dsReset();cancel(now());
     }];
     id active=[center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) {
         std::lock_guard<std::recursive_mutex> lock(mutex);focusActive=true;
     }];
     id sceneInactive=[center addObserverForName:UISceneWillDeactivateNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) {
-        std::lock_guard<std::recursive_mutex> lock(mutex);focusActive=false;cancel(now());
+        std::lock_guard<std::recursive_mutex> lock(mutex);focusActive=false;ICSMBuyMarker(-1,-1);++buyFocusEpoch;dsReset();cancel(now());
     }];
     id sceneActive=[center addObserverForName:UISceneDidActivateNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) {
         std::lock_guard<std::recursive_mutex> lock(mutex);focusActive=true;
@@ -397,7 +407,13 @@ static void watchLifecycle() {
     id memory=[center addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) {
         std::lock_guard<std::recursive_mutex> lock(mutex);trimInventoryMemory();
     }];
-    notificationTokens=@[inactive,active,sceneInactive,sceneActive,memory];
+    id disconnect=[center addObserverForName:GCControllerDidDisconnectNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        dsDisconnected(n.object);
+    }];
+    id switched=[center addObserverForName:GCControllerDidStopBeingCurrentNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        dsDisconnected(n.object);
+    }];
+    notificationTokens=@[inactive,active,sceneInactive,sceneActive,memory,disconnect,switched];
 }
 
 static void begin(uintptr_t key,CGPoint p,double t) {
@@ -470,6 +486,215 @@ static void end(uintptr_t key,double t) {
 #include "settings_scroll_ios.inc"
 #include "glass_inventory_ios.inc"
 
+// GameController input is polled; never take SDL's valueChangedHandler.
+// All ds* motion state is protected by the existing touch mutex.
+static __strong GCController *dsPad;
+static bool dsActivated, dsHapticsAllowed;
+static ICSMGyroLook lookGyro;
+static int priorMode = -1;
+static double gyroEpochTime;
+static __strong GCMotion *observedMotion;
+static __strong GCMotionValueChangedHandler gyroHandler;
+// Callback never takes the touch lock. Generation rejects in-flight reports
+// from an old subscription, even when reconnecting the very same pad.
+static std::mutex rateLock;
+static uint64_t rateGeneration;
+static double rateTime, rateYaw, ratePitch;
+static void clearGyroClock() {
+    lookGyro.reset(); gyroEpochTime = CACurrentMediaTime();
+}
+static void gyroReset() {
+    clearGyroClock(); priorMode = -1;
+    ICSMHandsetRate(0, nullptr, nullptr, nullptr);
+}
+static void unwatchRate() {
+    if (observedMotion.valueChangedHandler == gyroHandler) observedMotion.valueChangedHandler = nil;
+    observedMotion = nil; gyroHandler = nil;
+    std::lock_guard<std::mutex> guard(rateLock); ++rateGeneration; rateTime = 0;
+}
+static bool controllerRate(GCMotion *m, double &stamp, double &yaw, double &pitch) {
+    if (!m.hasRotationRate) return false;
+    if (observedMotion != m || m.valueChangedHandler != gyroHandler) {
+        unwatchRate();
+        // SDL's active MFi backend polls; never displace another observer.
+        if (m.valueChangedHandler) return false;
+        uint64_t generation;
+        { std::lock_guard<std::mutex> guard(rateLock); generation = rateGeneration; }
+        observedMotion = m;
+        gyroHandler = ^(GCMotion *sample) {
+            GCRotationRate r = sample.rotationRate;
+            std::lock_guard<std::mutex> guard(rateLock);
+            if (rateGeneration != generation) return;
+            rateTime = CACurrentMediaTime(); rateYaw = r.z; ratePitch = -r.x;
+        };
+        m.valueChangedHandler = gyroHandler;
+    }
+    if (m.sensorsRequireManualActivation && !m.sensorsActive) {
+        m.sensorsActive = YES; dsActivated = true;
+    }
+    if (m.sensorsRequireManualActivation && !m.sensorsActive) return false;
+    std::lock_guard<std::mutex> guard(rateLock);
+    stamp = rateTime; yaw = rateYaw; pitch = ratePitch;
+    return stamp > gyroEpochTime && CACurrentMediaTime()-stamp <= .1 && std::isfinite(yaw) && std::isfinite(pitch);
+}
+static std::atomic<uint64_t> dsEpoch{0};
+static dispatch_queue_t dsQueue() {
+    static dispatch_queue_t q = dispatch_queue_create("icsm.ds5.haptics", DISPATCH_QUEUE_SERIAL);
+    return q;
+}
+// Only accessed on dsQueue; never instantiate a phone haptic engine.
+static __strong CHHapticEngine *dsEngine;
+static __strong id<CHHapticPatternPlayer> dsPlayer;
+static float dsPlayerIntensity; // Only accessed on dsQueue.
+static void dsDropEngine() {
+    [dsEngine stopWithCompletionHandler:nil]; dsPlayer = nil; dsEngine = nil;
+}
+static void dsDisableMotion() {
+    if (dsActivated) dsPad.motion.sensorsActive = NO;
+    dsActivated = false; if (observedMotion) unwatchRate();
+}
+// Trigger ownership is independent of gyro sampling and the haptic queue.
+// All access uses mutex. Clear the OLD pad before adopting the next one.
+static __strong GCController *dsTriggerPad;
+static float dsLastLeft, dsLastRight, dsPulseAmplitude;
+static uint64_t dsPulseEpoch; // protected by mutex; stale timers never touch a replacement pad
+// A negative cache value means vibration, not feedback/off.
+static constexpr float dsVibrating = -1.0f;
+static void dsSetSide(GCDualSenseAdaptiveTrigger *trigger, float strength, float &last) {
+    if (!trigger || strength == last) return;
+    if (strength > 0) [trigger setModeFeedbackWithStartPosition:0.0f resistiveStrength:strength];
+    else [trigger setModeOff];
+    last = strength;
+}
+static void dsClearTriggers() {
+    if (!dsTriggerPad) return;
+    GCDualSenseGamepad *profile = (GCDualSenseGamepad *)dsTriggerPad.extendedGamepad;
+    dsSetSide(profile.leftTrigger, 0, dsLastLeft);
+    dsSetSide(profile.rightTrigger, 0, dsLastRight);
+    dsTriggerPad = nil;
+    ++dsPulseEpoch; dsPulseAmplitude = 0;
+    dsLastLeft = dsLastRight = 0;
+}
+static void dsResetMotionAndHaptics() {
+    dsDisableMotion(); dsHapticsAllowed = false;
+    if (dsPad) {
+        dsPad = nil; ++dsEpoch;
+        dispatch_async(dsQueue(), ^{ dsDropEngine(); });
+    }
+}
+static void dsReset() {
+    gyroReset();
+    dsClearTriggers();
+    dsResetMotionAndHaptics();
+}
+static void dsDisconnected(id candidate) {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (dsTriggerPad == candidate) dsClearTriggers();
+    if (dsPad == candidate) { clearGyroClock(); dsResetMotionAndHaptics(); }
+}
+static GCController *dsSelect() {
+    GCController *pad = GCController.current;
+    if (!pad || pad == controller.controller) {
+        // With no current physical pad, do not guess between multiple players.
+        pad = nil;
+        for (GCController *candidate in GCController.controllers) {
+            if (candidate == controller.controller || !candidate.extendedGamepad) continue;
+            if (pad) return nil;
+            pad = candidate;
+        }
+    }
+    return !pad.isSnapshot && [pad.extendedGamepad isKindOfClass:GCDualSenseGamepad.class] ? pad : nil;
+}
+extern "C" void SourceDS5SetTriggers(float left, float right, float pulseAmplitude) {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    auto level = [](float v) { return std::isfinite(v) ? std::min(1.0f, std::max(0.0f, v)) : 0.0f; };
+    left = level(left); right = level(right); pulseAmplitude = level(pulseAmplitude);
+    GCController *pad = (left > 0 || right > 0 || pulseAmplitude > 0) && gameplay() ? dsSelect() : nil;
+    if (pad != dsTriggerPad) { dsClearTriggers(); dsTriggerPad = pad; }
+    if (!pad) return;
+    GCDualSenseGamepad *profile = (GCDualSenseGamepad *)pad.extendedGamepad;
+    dsSetSide(profile.leftTrigger, left, dsLastLeft);
+    if (dsPulseAmplitude != pulseAmplitude) {
+        ++dsPulseEpoch;
+        dsSetSide(profile.rightTrigger, right, dsLastRight);
+        dsPulseAmplitude = pulseAmplitude;
+    } else if (dsLastRight != dsVibrating) {
+        dsSetSide(profile.rightTrigger, right, dsLastRight);
+    }
+}
+extern "C" void SourceDS5PulseR2(void) {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (!dsTriggerPad || dsPulseAmplitude <= 0 || !gameplay() || dsTriggerPad != dsSelect()) return;
+    GCDualSenseGamepad *profile = (GCDualSenseGamepad *)dsTriggerPad.extendedGamepad;
+    [profile.rightTrigger setModeVibrationWithStartPosition:0.0f amplitude:dsPulseAmplitude frequency:0.5f];
+    dsLastRight = dsVibrating;
+    const uint64_t shot = ++dsPulseEpoch;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 35 * NSEC_PER_MSEC),
+                   dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        std::lock_guard<std::recursive_mutex> guard(mutex);
+        if (shot != dsPulseEpoch || dsLastRight != dsVibrating) return;
+        GCDualSenseGamepad *current = (GCDualSenseGamepad *)dsTriggerPad.extendedGamepad;
+        dsSetSide(current.rightTrigger, 0, dsLastRight);
+    });
+}
+extern "C" int SourceDS5Update(int mode, bool haptics, float *yaw, float *pitch) {
+    *yaw = *pitch = 0;
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (!gameplay()) mode = 0;
+    if (mode != priorMode) { gyroReset(); priorMode = mode; }
+    const bool motion = mode == 1 || mode == 3;
+    GCController *pad = (motion || haptics) && gameplay() ? dsSelect() : nil;
+    if (pad != dsPad) { dsResetMotionAndHaptics(); clearGyroClock(); dsPad = pad; }
+    // Turning off only haptics must also discard queued pulses when gyro stays on.
+    if (!haptics && dsHapticsAllowed) {
+        ++dsEpoch;
+        dispatch_async(dsQueue(), ^{ dsDropEngine(); });
+    }
+    dsHapticsAllowed = pad && haptics;
+    double stamp = 0, y = 0, p = 0;
+    int source = 0;
+    if (motion && pad.motion.hasRotationRate) {
+        if (controllerRate(pad.motion, stamp, y, p)) source = 1;
+    } else dsDisableMotion();
+    const bool left = viewOrientation == UIInterfaceOrientationLandscapeLeft;
+    const bool right = viewOrientation == UIInterfaceOrientationLandscapeRight;
+    if (!source && (mode == 1 || mode == 2) && (left || right)) {
+        double x = 0, vertical = 0;
+        if (ICSMHandsetRate(1, &stamp, &x, &vertical) && stamp > gyroEpochTime) {
+            // UI landscape-left = Home on left: device +Y points screen right,
+            // device -X points up. Source yaw is left-positive, pitch down-positive.
+            ICSMGyroLook::landscape(left, x, vertical, y, p); source = 2;
+        }
+    } else ICSMHandsetRate(0, nullptr, nullptr, nullptr);
+    lookGyro.step(source, CACurrentMediaTime(), stamp, y, p, *yaw, *pitch);
+    return source;
+}
+extern "C" void SourceDS5Fire(float intensity) {
+    if (!std::isfinite(intensity) || intensity <= 0) return;
+    intensity = std::min(intensity, 1.0f);
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    GCController *pad = dsPad;
+    if (!dsHapticsAllowed || !pad || !gameplay() || pad != dsSelect() || !pad.haptics) return;
+    const uint64_t generation = dsEpoch.load(); const double sent = CACurrentMediaTime();
+    dispatch_async(dsQueue(), ^{
+        if (generation != dsEpoch.load() || CACurrentMediaTime() - sent > 0.10) return;
+        if (!dsEngine) {
+            dsEngine = [pad.haptics createEngineWithLocality:GCHapticsLocalityDefault];
+            if (!dsEngine || ![dsEngine startAndReturnError:nil]) { dsDropEngine(); return; }
+        }
+        // Rebuild the pattern on the first shot after a gain change, not the engine.
+        if (!dsPlayer || dsPlayerIntensity != intensity) {
+            dsPlayer = nil; dsPlayerIntensity = intensity;
+            CHHapticEventParameter *strength = [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticIntensity value:intensity];
+            CHHapticEvent *hit = [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticTransient parameters:@[strength] relativeTime:0];
+            CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[hit] parameters:@[] error:nil];
+            if (pattern) dsPlayer = [dsEngine createPlayerWithPattern:pattern error:nil];
+        }
+        if (generation != dsEpoch.load() || CACurrentMediaTime() - sent > 0.10) return;
+        if (!dsPlayer || ![dsPlayer startAtTime:CHHapticTimeImmediate error:nil]) dsDropEngine();
+    });
+}
+
 extern "C" float SourceTouchMenuUIScale() {return menuUIScale.load();}
 
 extern "C" bool SourceTouchSaveInventoryPreview(const char *filename,const void *bgra,int width,int height) {
@@ -510,7 +735,7 @@ extern "C" void SourceTouchShutdown() {
     shutdownSettingsScroll();
     shutdownConsoleHeader();
     shutdownInventory();
-    std::lock_guard<std::recursive_mutex> lock(mutex);cancel(now());[controller disconnect];controller=nil;metalDevice=nil;host=nil;controls.clear();available=false;dirty=true;
+    std::lock_guard<std::recursive_mutex> lock(mutex);ICSMBuyMarker(-1,-1);dsReset();cancel(now());[controller disconnect];controller=nil;metalDevice=nil;host=nil;controls.clear();available=false;dirty=true;
     uikitRoutes.clear();viewOrientation=UIInterfaceOrientationUnknown;buttonsHidden=false;
     for(id token in notificationTokens)[NSNotificationCenter.defaultCenter removeObserver:token];notificationTokens=nil;
 }
@@ -557,9 +782,9 @@ extern "C" bool SourceTouchKeyboardTestEdge(int code,bool pressed) {
 }
 extern "C" void SourceTouchUpdateState(const SourceTouchState *s) {
     std::lock_guard<std::recursive_mutex> lock(mutex);
-    if(!s || s->struct_size!=sizeof(*s)){cancel(now());state={};dirty=true;return;}
+    if(!s || s->struct_size!=sizeof(*s)){dsReset();cancel(now());state={};dirty=true;return;}
     if(state.mode!=s->mode || state.active!=s->active || state.game_input!=s->game_input || state.scoreboard_open!=s->scoreboard_open) {
-        cancel(now(),s->mode==SourceTouchModeGameplay && s->active && s->scoreboard_open);dirty=true;
+        dsReset();cancel(now(),s->mode==SourceTouchModeGameplay && s->active && s->scoreboard_open);dirty=true;
     }
     if(state.radar_valid!=s->radar_valid || state.score_valid!=s->score_valid ||
        std::memcmp(&state.radar,&s->radar,sizeof(s->radar)) || std::memcmp(&state.score,&s->score,sizeof(s->score)) ||
@@ -570,6 +795,37 @@ extern "C" void SourceTouchUpdateState(const SourceTouchState *s) {
     if(inventory!=copy){inventory=std::move(copy);inventoryDirty=true;}
     state=*s;state.weapons=nullptr;
 }
+// Source2 builds omit CMouseCursorRender. This view ONLY paints the actual
+// Panorama surface position. It cannot take focus, hit-test, or handle input.
+static float buyMarkerX=-1,buyMarkerY=-1;
+static bool buyMarkerQueued=false;
+extern "C" SOURCE_TOUCH_API void ICSMBuyMarker(float x,float y) {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if(x==buyMarkerX && y==buyMarkerY && x<0) return;
+    buyMarkerX=x; buyMarkerY=y;
+    if(buyMarkerQueued) return;
+    buyMarkerQueued=true;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        std::lock_guard<std::recursive_mutex> guard(mutex);
+        buyMarkerQueued=false;
+        static UIView *dot;
+        UIView *v=host;
+        if(!focusActive || buyMarkerX<0 || !v.window) { [dot removeFromSuperview]; return; }
+        if(!dot) {
+            dot=[[UIView alloc] initWithFrame:CGRectMake(0,0,9,9)];
+            dot.userInteractionEnabled=NO; dot.accessibilityElementsHidden=YES;
+            dot.backgroundColor=UIColor.whiteColor; dot.layer.borderColor=UIColor.blackColor.CGColor;
+            dot.layer.borderWidth=1.5;dot.layer.cornerRadius=4.5;
+        }
+        if(dot.superview!=v) [v addSubview:dot];
+        dot.center=CGPointMake(CGRectGetMinX(v.bounds)+buyMarkerX*CGRectGetWidth(v.bounds),
+                              CGRectGetMinY(v.bounds)+buyMarkerY*CGRectGetHeight(v.bounds));
+    });
+}
+extern "C" SOURCE_TOUCH_API unsigned ICSMBuyFocus() {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    return focusActive ? buyFocusEpoch : 0;
+}
 extern "C" bool SourceTouchSessionActive() {
     std::lock_guard<std::recursive_mutex> lock(mutex);return state.in_game;
 }
@@ -577,7 +833,7 @@ extern "C" void SourceTouchAttachView(void *view) {
     if(!view)return;
     std::lock_guard<std::recursive_mutex> lock(mutex);UIView *v=(__bridge UIView*)view;
     if(!NSThread.isMainThread || ![v.layer isKindOfClass:CAMetalLayer.class])return;
-    if(host && host!=v)cancel(now());host=v;watchLifecycle();updateView(v);
+    if(host && host!=v){gyroReset();cancel(now());}host=v;watchLifecycle();updateView(v);
     if(editing && layoutEditor && layoutEditor.superview!=v){[layoutEditor removeFromSuperview];layoutEditor.frame=v.bounds;[v addSubview:layoutEditor];dirty=true;}
     if(editing && dirty && controller){rebuild();[layoutEditor setNeedsLayout];}
 }
@@ -666,7 +922,7 @@ extern "C" void SourceTouchRenderMetal(void *buffer,void *texture) {
     }
 }
 extern "C" void SourceTouchCancelAll(double timestamp) {
-    std::lock_guard<std::recursive_mutex> lock(mutex);cancel(timestamp);
+    std::lock_guard<std::recursive_mutex> lock(mutex);gyroReset();cancel(timestamp);
     for(auto &route:uikitRoutes)route.second=CancelledRoute;
 }
 static NSDictionary *touchDiagnosticsSnapshot() {

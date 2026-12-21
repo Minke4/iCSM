@@ -63,7 +63,16 @@ static void QueueControllerDefaults(bool reset)
         }
     }
     ApplyControllerDefaults(false);
-    if (reset) ResetControllerDeadzones();
+    if (reset)
+    {
+        ResetControllerDeadzones();
+        dsGyro.SetValue(dsGyro.GetDefault()); dsHaptics.SetValue(dsHaptics.GetDefault());
+        dsYaw.SetValue(dsYaw.GetDefault()); dsPitch.SetValue(dsPitch.GetDefault());
+        dsStrength.SetValue(dsStrength.GetDefault());
+        dsTriggers.SetValue(dsTriggers.GetDefault());
+        dsLeft.SetValue(dsLeft.GetDefault()); dsRight.SetValue(dsRight.GetDefault());
+        dsR2Mode.SetValue(dsR2Mode.GetDefault()); dsR2Pulse.SetValue(dsR2Pulse.GetDefault());
+    }
     else ApplyControllerDeadzoneSettings();
     engine->ClientCmd_Unrestricted(
         "joystick_force_disabled_set_from_options 0\njoystick_force_disabled 0\njoystick 1\n"

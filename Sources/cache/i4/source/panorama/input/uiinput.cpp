@@ -1693,6 +1693,7 @@ CUIWindowInput::CUIWindowInput( CTopLevelWindow *pWindow, CUIInputEngine *pParen
 	m_flTooltipDispatch = 0.0f;
 	m_nMouseX = 0;
 	m_nMouseY = 0;
+	m_buyHitX = m_buyHitY = k_flInvalidSurfaceMouseCoord;
 	m_flSurfaceMouseX = k_flInvalidSurfaceMouseCoord;
 	m_flSurfaceMouseY = k_flInvalidSurfaceMouseCoord;
 
@@ -2150,9 +2151,19 @@ IUIPanel *FindInputPanel( IUIPanel *pPanel )
 //-----------------------------------------------------------------------------
 // Purpose: Called from animation thread to set last hover panel and coords within that panel
 //-----------------------------------------------------------------------------
-void CUIWindowInput::SetLastHover( double flFrameTime, uint64 ulPanelSafePtrValue, float flMouseX, float flMouseY )
+bool CUIWindowInput::BuyPadHit( IUIPanel *wheel, float sx, float sy, float &x, float &y )
+{
+ if (!wheel) return false;
+ AUTO_LOCK(m_HoverPanelMutex);
+ CPanelPtr<IUIPanel> hit; hit.SetFromUInt64(m_ulLastHoverPanelPtrValue);
+ if (hit.Get()!=wheel || sx!=m_buyHitX || sy!=m_buyHitY) return false;
+ x=m_flLastHoverPanelMouseX; y=m_flLastHoverPanelMouseY; return true;
+}
+
+void CUIWindowInput::SetLastHover( double flFrameTime, uint64 ulPanelSafePtrValue, float flMouseX, float flMouseY, float sx, float sy )
 {
 	AUTO_LOCK( m_HoverPanelMutex );
+	if (flFrameTime >= m_flLastHoverPanelFrameTime) { m_buyHitX=sx; m_buyHitY=sy; }
 	if ( flFrameTime >= m_flLastHoverPanelFrameTime && 
 		( ulPanelSafePtrValue != m_ulLastHoverPanelPtrValue || flMouseX != m_flLastHoverPanelMouseX || flMouseY != m_flLastHoverPanelMouseY ) )
 	{

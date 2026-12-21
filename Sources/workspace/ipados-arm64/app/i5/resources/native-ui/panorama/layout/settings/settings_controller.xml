@@ -14,6 +14,9 @@
                 <RadioButton onactivate="SettingsMenuShared.ScrollToId('SettingsController')" group="SettingsController">
                     <Label text="#settings_controller_section" />
                 </RadioButton>
+                <RadioButton onactivate="SettingsMenuShared.ScrollToId('SettingsDualSense')" group="SettingsController">
+                    <Label text="DualSense" />
+                </RadioButton>
                 <RadioButton onactivate="SettingsMenuShared.ScrollToId('SettingsControllerBindings')" group="SettingsController">
                     <Label text="#settings_controller_binds_section" />
                 </RadioButton>
@@ -77,6 +80,58 @@
                     <CSGOSettingsSlider text="#SFUI_JoystickLookSpeedPitch" max="-0.1" min="-3.5" percentage="false" displayprecision="2" id="ICSMControllerPitch" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="joy_pitchsensitivity" />
                     <Panel class="horizontal-separator" />
                     <CSGOSettingsSlider text="#SFUI_ControllerZoomSensitivity" max="1.0" min="0.1" percentage="false" displayprecision="2" id="ICSMControllerZoom" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="zoom_sensitivity_ratio_joystick" />
+                </Panel>
+            </Panel>
+            <Panel id="SettingsDualSense" class="SettingsBackground">
+                <Panel class="SettingsSectionTitleContianer">
+                    <Label class="SettingsSectionTitleLabel" text="DualSense 手柄" />
+                </Panel>
+                <Label class="ICSMVideoPresetNote" text="下方灵敏度、震动和扳机仅用于实体 DualSense。手机灵敏度请在触屏设置中调整。灵敏度 1 为原速，负值反向，0 关闭该轴。震动强度 0 表示不震动。" />
+                <Panel class="top-bottom-flow full-width ">
+                    <Panel class="SettingsMenuDropdownContainer">
+                        <Label text="体感瞄准来源" class="half-width" />
+                        <CSGOSettingsEnumDropDown class="PopupButton White" id="ICSMDualSenseGyro" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_gyro">
+                            <Label text="关闭" id="ICSMDualSenseGyroOff" value="0" />
+                            <Label text="自动（优先 DualSense）" id="ICSMDualSenseGyroAuto" value="1" />
+                            <Label text="仅手机" id="ICSMDualSenseGyroPhone" value="2" />
+                            <Label text="仅 DualSense" id="ICSMDualSenseGyroPad" value="3" />
+                        </CSGOSettingsEnumDropDown>
+                    </Panel>
+                    <Panel class="horizontal-separator" />
+                    <CSGOSettingsSlider text="水平灵敏度（倍）" min="-5" max="5" percentage="false" displayprecision="2" constrainrange="true" id="ICSMDualSenseYaw" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_yaw" />
+                    <Panel class="horizontal-separator" />
+                    <CSGOSettingsSlider text="垂直灵敏度（倍）" min="-5" max="5" percentage="false" displayprecision="2" constrainrange="true" id="ICSMDualSensePitch" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_pitch" />
+                    <Panel class="horizontal-separator" />
+                    <Panel class="SettingsMenuDropdownContainer">
+                        <Label text="开火震动" class="half-width" />
+                        <CSGOSettingsEnumDropDown class="PopupButton White" id="ICSMDualSenseHaptics" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_haptics">
+                            <Label text="关闭" id="ICSMDualSenseHapticsOff" value="0" />
+                            <Label text="开启" id="ICSMDualSenseHapticsOn" value="1" />
+                        </CSGOSettingsEnumDropDown>
+                    </Panel>
+                    <Panel class="horizontal-separator" />
+                    <CSGOSettingsSlider text="开火震动强度（%）" min="0" max="100" percentage="false" displayprecision="0" constrainrange="true" id="ICSMDualSenseStrength" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_haptic_strength" />
+                    <Panel class="horizontal-separator" />
+                    <Panel class="SettingsMenuDropdownContainer">
+                        <Label text="自适应扳机阻力" class="half-width" />
+                        <CSGOSettingsEnumDropDown class="PopupButton White" id="ICSMDualSenseTriggers" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_triggers">
+                            <Label text="关闭" id="ICSMDualSenseTriggersOff" value="0" />
+                            <Label text="开启" id="ICSMDualSenseTriggersOn" value="1" />
+                        </CSGOSettingsEnumDropDown>
+                    </Panel>
+                    <Panel class="horizontal-separator" />
+                    <CSGOSettingsSlider text="L2 阻力（%）" min="0" max="100" percentage="false" displayprecision="0" constrainrange="true" id="ICSMDualSenseL2Strength" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_l2_strength" />
+                    <Panel class="horizontal-separator" />
+                    <Panel class="SettingsMenuDropdownContainer">
+                        <Label text="R2 反馈模式" class="half-width" />
+                        <CSGOSettingsEnumDropDown class="PopupButton White" id="ICSMDualSenseR2Mode" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_r2_mode">
+                            <Label text="开火脉冲" id="ICSMDualSenseR2Pulse" value="1" />
+                            <Label text="固定阻力" id="ICSMDualSenseR2Fixed" value="0" />
+                        </CSGOSettingsEnumDropDown>
+                    </Panel>
+                    <CSGOSettingsSlider text="R2 固定阻力（%）" min="0" max="100" percentage="false" displayprecision="0" constrainrange="true" id="ICSMDualSenseR2Strength" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_r2_strength" />
+                    <Panel class="horizontal-separator" />
+                    <CSGOSettingsSlider text="R2 开火脉冲强度（%）" min="0" max="100" percentage="false" displayprecision="0" constrainrange="true" id="ICSMDualSenseR2PulseStrength" onuserinputsubmit="GameInterfaceAPI.ConsoleCommand(&quot;host_writeconfig&quot;);" convar="icsm_ds5_r2_pulse_strength" />
                 </Panel>
             </Panel>
             <Panel id="SettingsControllerBindings" class="SettingsBackground">

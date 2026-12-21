@@ -30,6 +30,8 @@
 	<array>
 		<string>_icsm._udp</string>
 	</array>
+	<key>NSMotionUsageDescription</key>
+	<string>对局中使用本机陀螺仪控制游戏视角，可在触屏设置中关闭。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>搜索同一网络上的 iCSM 房间，并连接你指定的私人游戏服务器。</string>
 	<key>UIApplicationSceneManifest</key>
