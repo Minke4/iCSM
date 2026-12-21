@@ -63,6 +63,23 @@ Wait for the transfer to finish, then tap **“检查并导入” (Check and Imp
 
 See the **[complete build, signing, and data import guide](docs/BUILD.en.md)**. Tested devices: **iPhone 17 Pro Max and M5 iPad Pro**.
 
+## Experimental DualSense source build
+
+The `ds5-complete-source` branch contains an experimental DualSense integration built on top of the iCSM source. The patch set is applied to the checked-out source and committed to this branch by the dedicated GitHub Actions workflow.
+
+Included changes:
+- DualSense controller input integration.
+- Phone gyroscope input support.
+- L2 / R2 adaptive-trigger effects.
+- R2 shot-pulse feedback.
+- DualSense touchpad mapping for the buy-wheel menu.
+- SDL UIKit controller-header compatibility adjustment.
+- Build-time checks for the app, 35 frameworks, gyro resources/native linkage, and buy-wheel input symbols.
+
+**Latest build:** [GitHub Actions run #50753089205](https://github.com/Minke4/iCSM/actions/runs/50753089205) — completed successfully on 2026-12-21. The IPA and verification report were uploaded as the `iCSM-IPA` Actions artifact. GitHub Actions artifacts are temporary downloads and expire on **2026-12-28**; they are not a permanent GitHub Release.
+
+This is an experimental build. Controller behavior can depend on the iOS version, controller firmware, device, and game/input path. The IPA must be signed with an appropriate Apple signing identity before installation.
+
 ## Project notes
 
 This is a personal port. **Commercial use is prohibited.** CSGO, the Source engine, and third-party dependencies remain subject to their respective rights and licenses. Existing dependency license texts are preserved. The separate app/data installation workflow references [brolnickij/emu](https://github.com/brolnickij/emu).
@@ -133,6 +150,23 @@ This is a personal port. **Commercial use is prohibited.** CSGO, the Source engi
 等待传输完成，在游戏中点击“检查并导入”。首次导入建议至少预留 **35 GB** 空间；首次启动会准备并验证 Metal 着色器，再进入大厅。默认使用已调好的移动画质，玩家可在画面设置中自行修改。
 
 完整说明见 **[编译、签名与数据导入指南](docs/BUILD.md)**。当前实测设备为 **iPhone 17 Pro Max、M5 iPad Pro**。
+
+## DualSense 实验性源码与构建
+
+`ds5-complete-source` 分支在 iCSM 源码基础上加入了实验性的 PS5 DualSense 适配。专用 GitHub Actions 工作流会将补丁应用到检出的源码，并把应用后的源码提交到此分支。
+
+包含的修改：
+- DualSense 手柄输入适配。
+- 手机陀螺仪输入支持。
+- L2 / R2 自适应扳机效果。
+- R2 射击脉冲反馈。
+- DualSense 触摸板购买菜单映射。
+- SDL UIKit 控制器头文件兼容性调整。
+- 构建后检查 App、35 个 Framework、陀螺仪资源与原生链接，以及购买菜单输入符号。
+
+**最近一次构建：** [GitHub Actions 运行记录 #50753089205](https://github.com/Minke4/iCSM/actions/runs/50753089205)，于 2026-12-21 成功完成。IPA 和验证报告已作为 `iCSM-IPA` Actions 构建产物上传。GitHub Actions 构建产物属于临时下载文件，将于 **2026-12-28** 到期；它不是永久的 GitHub Release。
+
+此版本仍属于实验性构建，实际手柄表现可能受到 iOS 版本、手柄固件、设备及游戏输入路径影响。安装前需要使用适当的 Apple 签名身份对 IPA 进行签名。
 
 ## 项目说明
 
