@@ -20,6 +20,20 @@ A personal CSGO port by **BILIBILI @SU_ZeShin** for **iPhone and iPad**, running
 
 **Build 200:** per-device frame-interpolation calibration, the 2019 sticker/glove catalogs, restored recoil and bot weapon handoff, independent crisp UI rendering, and memory/rendering fixes. See the [Build 200 update notes](docs/UPDATES.md#english) for the changes since the previous GitHub version.
 
+**Build 200:** per-device frame-interpolation calibration, the 2019 sticker/glove catalogs, restored recoil and bot weapon handoff, independent crisp UI rendering, and memory/rendering fixes. See the [Build 200 update notes](docs/UPDATES.md#english) for the changes since the previous GitHub version.
+
+## Experimental DualSense build variants
+
+This repository also includes optional GitHub Actions workflows for experimental DualSense builds. They apply checked-in patch payloads to a pinned iCSM source revision at build time; these variants are separate from the standard Build 200 source snapshot on `main`.
+
+- **DualSense controller integration**: a dedicated build variant with DualSense-specific input changes.
+- **Phone gyroscope input**: an optional build combining DualSense controls with phone-gyro input and input-policy checks.
+- **L2/R2 adaptive trigger support**: separate trigger-focused builds, with an additional R2 shot-pulse variant.
+- **Touchpad buy-wheel input**: an optional variant that maps the DualSense touchpad to the buy-wheel action.
+- **Settings / SDL fixes**: dedicated settings builds and an SDL UIKit controller-header consistency fix.
+
+Run the desired workflow from **Actions**. Each workflow compiles an unsigned IPA, verifies the app and 35 frameworks, and uploads the IPA plus a verification report. These are experimental build variants; check the individual run's result and report before installing. The patch overlays are not automatically merged into the default source tree.
+
 ## Build and install
 
 **Build both files using GitHub:** run **Actions → Build iCSM IPA + Data** to compile the IPA and matching Metal shaders and publish the paired data package in Releases. Download all data volumes and use `join_data.py` to get `iCSM-v2.zip`. See the [GitHub-only build guide](docs/DATA_BUILD.md), including private-input access for forks. The published Build 200 pair was exported and verified locally. The full IPA + Data cloud workflow has not been executed; the previous successful cloud build verifies Build 149 only.
@@ -90,6 +104,20 @@ This is a personal port. **Commercial use is prohibited.** CSGO, the Source engi
 - **离线库存与移动设置**：枪械／刀具及皮肤选择、皮肤预览、系统键盘改名、屏幕尺寸适配、60／90／120 帧限制，以及自建私人服务器连接。
 
 本次相较旧版 GitHub 源码的变化见 [Build 200 更新说明](docs/UPDATES.md#chinese)。
+
+本次相较旧版 GitHub 源码的变化见 [Build 200 更新说明](docs/UPDATES.md#chinese)。
+
+## DualSense 实验性构建分支
+
+仓库还包含可选的 GitHub Actions 工作流，用于生成 DualSense 实验性版本。这些工作流会在构建时，将仓库内的补丁应用到固定版本的 iCSM 源码上；它们与 `main` 分支中的标准 Build 200 源码快照分开。
+
+- **DualSense 手柄适配**：加入 DualSense 专用输入修改的独立构建。
+- **手机陀螺仪输入**：将 DualSense 操作与手机陀螺仪输入结合，并执行输入策略检查。
+- **L2 / R2 自适应扳机**：提供独立的扳机功能构建，并另有 R2 射击脉冲反馈版本。
+- **触摸板购买菜单**：可选构建，将 DualSense 触摸板映射为购买菜单操作。
+- **设置界面与 SDL 修复**：提供设置相关构建，并统一 SDL UIKit 手柄头文件以修复兼容问题。
+
+在 GitHub 的 **Actions** 页面运行对应工作流。每个工作流会编译未签名 IPA、检查应用及 35 个 Framework，并上传 IPA 和验证报告。这些版本属于实验性构建，安装前应先查看对应运行记录和报告。补丁是在工作流构建时应用，不会自动合并进默认源码目录。
 
 ## 编译与安装
 
